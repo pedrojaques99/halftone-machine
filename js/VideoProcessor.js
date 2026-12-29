@@ -35,8 +35,8 @@ class VideoProcessor {
 
         // Available MIME types
         this.mimeTypes = {
-            'mp4': 'video/webm;codecs=h264',
-            'webm': 'video/webm;codecs=vp9'
+            'mp4': ['video/mp4;codecs=avc1.640028', 'video/mp4'],
+            'webm': ['video/webm;codecs=vp9', 'video/webm']
         };
 
         // Bind methods
@@ -82,10 +82,10 @@ class VideoProcessor {
             targetWidth = targetHeight * videoAspect;
         }
         
-        this.canvas.width = targetWidth;
-        this.canvas.height = targetHeight;
-        this.frameBuffer.width = targetWidth;
-        this.frameBuffer.height = targetHeight;
+        this.canvas.width = this._even(targetWidth);
+        this.canvas.height = this._even(targetHeight);
+        this.frameBuffer.width = this.canvas.width;
+        this.frameBuffer.height = this.canvas.height;
         
         this.isProcessing = true;
         this.renderLoop();
@@ -142,17 +142,24 @@ class VideoProcessor {
             const targetWidth = Math.min(width, window.innerWidth * 0.8);
             const targetHeight = targetWidth / videoAspect;
             
-            this.canvas.width = targetWidth;
-            this.canvas.height = targetHeight;
+            this.canvas.width = this._even(targetWidth);
+            this.canvas.height = this._even(targetHeight);
         }
     }
 
     startRecording() {
         if (this.isRecording) return;
         
+        // Falls back to WebM where the browser cannot record MP4 (Firefox),
+        // and names the file after what was actually recorded.
+        const mimeType = [...this.mimeTypes[this.exportSettings.format], ...this.mimeTypes.webm]
+            .find((type) => MediaRecorder.isTypeSupported(type));
+        if (!mimeType) throw new Error('This browser cannot record video');
+        const extension = mimeType.startsWith('video/mp4') ? 'mp4' : 'webm';
+
         const stream = this.canvas.captureStream(this.exportSettings.fps);
         const options = {
-            mimeType: this.mimeTypes[this.exportSettings.format],
+            mimeType,
             videoBitsPerSecond: this._getBitrate()
         };
 
@@ -168,14 +175,14 @@ class VideoProcessor {
         this.mediaRecorder.onstop = () => {
             this.isRecording = false;
             const blob = new Blob(this.recordedChunks, {
-                type: this.mimeTypes[this.exportSettings.format]
+                type: mimeType
             });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `halftone-video.${this.exportSettings.format}`;
+            a.download = `halftone-video.${extension}`;
             a.click();
-            URL.revokeObjectURL(url);
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
         };
 
         this.mediaRecorder.start();
@@ -188,6 +195,11 @@ class VideoProcessor {
         }, this.exportSettings.duration);
 
         return this.exportSettings.duration;
+    }
+
+    // H.264 only accepts even dimensions: an odd one records an empty file.
+    _even(value) {
+        return Math.max(2, Math.floor(value / 2) * 2);
     }
 
     _getBitrate() {

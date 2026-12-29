@@ -143,6 +143,8 @@ function handleVideoFile(file) {
     const video = document.createElement('video');
     video.src = URL.createObjectURL(file);
     video.loop = true;
+    // Browsers block autoplay with sound when the file was dropped, not clicked.
+    video.muted = true;
     
     video.onloadedmetadata = () => {
         const videoProcessor = new VideoProcessor(video, canvas, ctx, processor.settings);
